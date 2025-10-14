@@ -1,0 +1,771 @@
+#!/usr/bin/env python3
+"""
+Beads Visualizer - Interactive web UI for Beads issue tracking
+Default Asana-like theme: Clean, professional, business-ready
+"""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+from collections import defaultdict
+
+def get_beads_data():
+    """Export all Beads issues as JSON"""
+    # Try bd command directly, fallback to ./bd-helper.sh if it exists
+    try:
+        result = subprocess.run(
+            ['bd', 'export'],
+            capture_output=True,
+            text=True
+        )
+    except FileNotFoundError:
+        # Try with helper script
+        result = subprocess.run(
+            ['./bd-helper.sh', 'export'],
+            capture_output=True,
+            text=True
+        )
+
+    issues = []
+    for line in result.stdout.strip().split('\n'):
+        if line:
+            issues.append(json.loads(line))
+    return issues
+
+def generate_html_viz(issues):
+    """Generate multi-view visualization with Asana-like theme"""
+
+    # Build graph data
+    nodes = []
+    edges = []
+    all_labels = set()
+
+    for issue in issues:
+        all_labels.update(issue.get('labels', []))
+
+        # Asana-like node styling - clean and professional
+        if issue['status'] == 'closed':
+            # Completed: Green checkmark aesthetic
+            color = '#0faa68'
+            border_color = '#0d9158'
+            shadow_color = 'rgba(15, 170, 104, 0.3)'
+            shadow_size = 10
+        elif issue['status'] == 'in-progress':
+            # In progress: Orange/amber
+            color = '#f7b500'
+            border_color = '#d99e00'
+            shadow_color = 'rgba(247, 181, 0, 0.3)'
+            shadow_size = 8
+        else:
+            # Open: Neutral blue-gray
+            color = '#8c9bab'
+            border_color = '#6b7684'
+            shadow_color = 'rgba(140, 155, 171, 0.3)'
+            shadow_size = 6
+
+        # Priority affects size
+        priority_val = issue.get('priority', 2)
+        if priority_val == 1:
+            size = 30
+        elif priority_val == 2:
+            size = 24
+        else:
+            size = 20
+
+        # Labels
+        label = f"P{priority_val}"
+        title = f"{issue['title']}\n\nStatus: {issue['status']}\nPriority: P{priority_val}\nType: {issue.get('issue_type', 'task')}\n\n{issue['id']}"
+
+        node = {
+            'id': issue['id'],
+            'label': label,
+            'title': title,
+            'color': {
+                'background': color,
+                'border': border_color,
+                'highlight': {
+                    'background': '#ff9500',
+                    'border': '#e68600'
+                }
+            },
+            'size': size,
+            'font': {
+                'color': '#ffffff',
+                'size': 11,
+                'bold': True,
+                'face': 'Inter, system-ui, sans-serif'
+            },
+            'shadow': {
+                'enabled': True,
+                'color': shadow_color,
+                'size': shadow_size,
+                'x': 0,
+                'y': 2
+            },
+            'borderWidth': 2,
+            'labels': issue.get('labels', [])
+        }
+        nodes.append(node)
+
+        # Add dependency edges - Asana-like colors
+        for dep in issue.get('dependencies', []):
+            edge_color_map = {
+                'blocks': '#ea4e2c',  # Red for blocks
+                'parent-child': '#6548c3',  # Purple for hierarchy
+                'related': '#20aaea',  # Blue for related
+                'discovered-from': '#0faa68'  # Green for discovered
+            }
+            edge_color = edge_color_map.get(dep['type'], '#8c9bab')
+
+            edges.append({
+                'from': issue['id'],
+                'to': dep['depends_on_id'],
+                'arrows': {
+                    'to': {
+                        'enabled': True,
+                        'scaleFactor': 0.4
+                    }
+                },
+                'color': {
+                    'color': edge_color,
+                    'highlight': '#ff9500',
+                    'opacity': 0.6
+                },
+                'width': 2,
+                'smooth': {
+                    'type': 'cubicBezier',
+                    'roundness': 0.3
+                },
+                'shadow': {
+                    'enabled': True,
+                    'color': edge_color,
+                    'size': 4,
+                    'x': 0,
+                    'y': 1
+                },
+                'label': dep['type'].replace('-', ' '),
+                'font': {
+                    'size': 9,
+                    'color': '#6b7684',
+                    'face': 'Inter, system-ui, sans-serif',
+                    'strokeWidth': 2,
+                    'strokeColor': '#ffffff'
+                }
+            })
+
+    # Timeline data
+    timeline_items = []
+    for issue in issues:
+        class_name = {'closed': 'completed', 'in-progress': 'in-progress', 'open': 'open'}.get(issue['status'], 'open')
+        item = {
+            'id': issue['id'],
+            'content': f"P{issue.get('priority', 2)} - {issue['title'][:40]}",
+            'start': issue['created_at'],
+            'className': class_name,
+            'type': 'point' if not issue.get('closed_at') else 'range'
+        }
+        if issue.get('closed_at'):
+            item['end'] = issue['closed_at']
+        timeline_items.append(item)
+
+    # Heat map data
+    label_counts = defaultdict(int)
+    for issue in issues:
+        for label in issue.get('labels', []):
+            label_counts[label] += 1
+
+    priority_counts = defaultdict(int)
+    for issue in issues:
+        priority_counts[f"P{issue.get('priority', 2)}"] += 1
+
+    # Epic progress
+    epics = {}
+    for issue in issues:
+        if issue.get('issue_type') == 'epic':
+            epics[issue['id']] = {'title': issue['title'], 'total': 0, 'completed': 0, 'percentage': 0}
+
+    for issue in issues:
+        for dep in issue.get('dependencies', []):
+            if dep['type'] == 'parent-child' and dep['depends_on_id'] in epics:
+                epics[dep['depends_on_id']]['total'] += 1
+                if issue['status'] == 'closed':
+                    epics[dep['depends_on_id']]['completed'] += 1
+
+    for epic_data in epics.values():
+        if epic_data['total'] > 0:
+            epic_data['percentage'] = int((epic_data['completed'] / epic_data['total']) * 100)
+
+    # Label filter buttons
+    label_buttons = ''.join([f'<button class="filter-btn" data-label="{l}">{l}</button>' for l in sorted(all_labels)])
+
+    # Stats
+    total = len(issues)
+    completed = len([i for i in issues if i['status'] == 'closed'])
+    in_progress = len([i for i in issues if i['status'] == 'in-progress'])
+    open_count = len([i for i in issues if i['status'] == 'open'])
+    deps = sum(len(i.get('dependencies', [])) for i in issues)
+
+    html = f"""<!DOCTYPE html>
+<html>
+<head>
+    <title>Beadspace</title>
+    <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <script src="https://unpkg.com/vis-timeline/standalone/umd/vis-timeline-graph2d.min.js"></script>
+    <link href="https://unpkg.com/vis-timeline/styles/vis-timeline-graph2d.min.css" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+        * {{ margin: 0; padding: 0; box-sizing: border-box; }}
+
+        body {{
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: #f6f8fa;
+            overflow: hidden;
+            color: #24292f;
+        }}
+
+        #nav {{
+            position: fixed;
+            top: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ffffff;
+            padding: 8px 12px;
+            border-radius: 12px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+            z-index: 1000;
+        }}
+
+        .nav-btn {{
+            background: #ffffff;
+            color: #656d76;
+            border: none;
+            padding: 8px 16px;
+            margin: 0 2px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 500;
+            font-family: 'Inter', sans-serif;
+            font-size: 13px;
+            transition: all 0.15s ease;
+        }}
+
+        .nav-btn:hover {{
+            background: #f6f8fa;
+            color: #24292f;
+        }}
+
+        .nav-btn.active {{
+            background: #0969da;
+            color: #ffffff;
+        }}
+
+        .view {{ width: 100vw; height: 100vh; display: none; }}
+        .view.active {{ display: block; }}
+
+        #legend {{
+            position: fixed;
+            top: 80px;
+            left: 20px;
+            background: #ffffff;
+            padding: 16px;
+            border-radius: 10px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+            max-width: 200px;
+        }}
+
+        #legend h3 {{
+            margin: 0 0 12px;
+            font-size: 13px;
+            color: #24292f;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #d1d9e0;
+            padding-bottom: 8px;
+        }}
+
+        .legend-item {{
+            margin: 8px 0;
+            display: flex;
+            align-items: center;
+            font-size: 12px;
+            color: #656d76;
+        }}
+
+        .legend-color {{
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+            border: 2px solid;
+        }}
+
+        .legend-edge {{
+            width: 24px;
+            height: 3px;
+            margin-right: 8px;
+            border-radius: 2px;
+        }}
+
+        #stats {{
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            background: #ffffff;
+            padding: 16px;
+            border-radius: 10px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+        }}
+
+        #stats h3 {{
+            margin: 0 0 12px;
+            font-size: 13px;
+            color: #24292f;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #d1d9e0;
+            padding-bottom: 8px;
+        }}
+
+        .stat {{
+            margin: 6px 0;
+            font-weight: 500;
+            font-size: 12px;
+            color: #656d76;
+        }}
+
+        #filters {{
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ffffff;
+            padding: 8px 16px;
+            border-radius: 12px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+            display: none;
+        }}
+
+        #filters.active {{ display: block; }}
+
+        .filter-btn {{
+            background: #f6f8fa;
+            color: #656d76;
+            border: 1px solid #d1d9e0;
+            padding: 6px 12px;
+            margin: 3px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 11px;
+            font-family: 'Inter', sans-serif;
+            font-weight: 500;
+            transition: all 0.15s ease;
+        }}
+
+        .filter-btn:hover {{
+            background: #ffffff;
+            border-color: #8c959f;
+        }}
+
+        .filter-btn.active {{
+            background: #0969da;
+            border-color: #0969da;
+            color: #ffffff;
+        }}
+
+        .chart-container {{
+            width: 90%;
+            max-width: 800px;
+            margin: 100px auto 40px;
+            background: #ffffff;
+            padding: 24px;
+            border-radius: 12px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+        }}
+
+        .chart-container h3 {{
+            color: #24292f;
+            font-weight: 600;
+            font-size: 16px;
+        }}
+
+        .completed {{
+            background-color: #0faa68 !important;
+            border-color: #0d9158 !important;
+        }}
+
+        .in-progress {{
+            background-color: #f7b500 !important;
+            border-color: #d99e00 !important;
+        }}
+
+        .open {{
+            background-color: #8c9bab !important;
+            border-color: #6b7684 !important;
+        }}
+
+        #epic-progress {{
+            width: 90%;
+            max-width: 800px;
+            margin: 100px auto;
+            background: #ffffff;
+            padding: 24px;
+            border-radius: 12px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+        }}
+
+        #epic-progress h2 {{
+            color: #24292f;
+            font-weight: 600;
+            font-size: 20px;
+        }}
+
+        .epic-item {{ margin: 20px 0; }}
+
+        .epic-title {{
+            font-weight: 600;
+            margin-bottom: 8px;
+            font-size: 13px;
+            color: #24292f;
+        }}
+
+        .progress-bar {{
+            background: #e4e8ec;
+            height: 24px;
+            border-radius: 12px;
+            overflow: hidden;
+        }}
+
+        .progress-fill {{
+            background: linear-gradient(90deg, #0969da 0%, #0550ae 100%);
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+            font-weight: 600;
+            font-size: 11px;
+            transition: width 0.3s ease;
+        }}
+
+        /* Timeline customization */
+        .vis-timeline {{
+            background: transparent !important;
+            border: none !important;
+        }}
+
+        .vis-item {{
+            background: #8c9bab !important;
+            border-color: #6b7684 !important;
+            color: #ffffff !important;
+            font-family: 'Inter', sans-serif !important;
+            font-size: 11px !important;
+        }}
+
+        .vis-item.completed {{
+            background: #0faa68 !important;
+            border-color: #0d9158 !important;
+        }}
+
+        .vis-item.in-progress {{
+            background: #f7b500 !important;
+            border-color: #d99e00 !important;
+        }}
+
+        .vis-time-axis {{
+            color: #656d76 !important;
+            font-family: 'Inter', sans-serif !important;
+        }}
+
+        /* Network canvas background */
+        .vis-network {{
+            background: transparent !important;
+        }}
+    </style>
+</head>
+<body>
+
+<div id="nav">
+    <button class="nav-btn active" onclick="showView('graph')">Graph</button>
+    <button class="nav-btn" onclick="showView('timeline')">Timeline</button>
+    <button class="nav-btn" onclick="showView('heatmap')">Analytics</button>
+    <button class="nav-btn" onclick="showView('progress')">Progress</button>
+</div>
+
+<div id="legend">
+    <h3>Legend</h3>
+    <div class="legend-item">
+        <div class="legend-color" style="background:#0faa68;border-color:#0d9158"></div>
+        Completed
+    </div>
+    <div class="legend-item">
+        <div class="legend-color" style="background:#f7b500;border-color:#d99e00"></div>
+        In Progress
+    </div>
+    <div class="legend-item">
+        <div class="legend-color" style="background:#8c9bab;border-color:#6b7684"></div>
+        Open
+    </div>
+    <hr style="margin:10px 0;border:none;border-top:1px solid #d1d9e0">
+    <div class="legend-item">
+        <div class="legend-edge" style="background:#ea4e2c"></div>
+        Blocks
+    </div>
+    <div class="legend-item">
+        <div class="legend-edge" style="background:#6548c3"></div>
+        Parent-Child
+    </div>
+    <div class="legend-item">
+        <div class="legend-edge" style="background:#20aaea"></div>
+        Related
+    </div>
+    <div class="legend-item">
+        <div class="legend-edge" style="background:#0faa68"></div>
+        Discovered
+    </div>
+</div>
+
+<div id="stats">
+    <h3>Stats</h3>
+    <div class="stat">Total: {total}</div>
+    <div class="stat">✓ Done: {completed}</div>
+    <div class="stat">⟳ Active: {in_progress}</div>
+    <div class="stat">○ Open: {open_count}</div>
+    <div class="stat">→ Links: {deps}</div>
+</div>
+
+<div id="filters">
+    <button class="filter-btn active" data-label="all">All</button>
+    {label_buttons}
+</div>
+
+<div id="graph-view" class="view active">
+    <div id="network" style="width:100%;height:100%"></div>
+</div>
+
+<div id="timeline-view" class="view">
+    <div id="timeline" style="width:100%;height:100%"></div>
+</div>
+
+<div id="heatmap-view" class="view">
+    <div class="chart-container">
+        <h3 style="text-align:center;margin-bottom:20px">Activity by Label</h3>
+        <canvas id="labelChart"></canvas>
+    </div>
+    <div class="chart-container">
+        <h3 style="text-align:center;margin-bottom:20px">Activity by Priority</h3>
+        <canvas id="priorityChart"></canvas>
+    </div>
+</div>
+
+<div id="progress-view" class="view">
+    <div id="epic-progress">
+        <h2 style="text-align:center;margin-bottom:30px">Epic Progress</h2>
+        {(''.join([f'<div class="epic-item"><div class="epic-title">{data["title"]}</div><div class="progress-bar"><div class="progress-fill" style="width:{data["percentage"]}%">{data["percentage"]}% ({data["completed"]}/{data["total"]})</div></div></div>' for data in epics.values()]) if epics else '<p style="text-align:center;color:#656d76">No epics yet. Create one with: bd create "Epic name" -t epic</p>')}
+    </div>
+</div>
+
+<script>
+var allNodes = {json.dumps(nodes)};
+var allEdges = {json.dumps(edges)};
+
+// Graph view
+var nodesDataset = new vis.DataSet(allNodes);
+var edgesDataset = new vis.DataSet(allEdges);
+var network = new vis.Network(
+    document.getElementById('network'),
+    {{ nodes: nodesDataset, edges: edgesDataset }},
+    {{
+        nodes: {{
+            shape: 'dot',
+            borderWidth: 2
+        }},
+        edges: {{
+            smooth: {{
+                type: 'cubicBezier',
+                roundness: 0.3
+            }}
+        }},
+        physics: {{
+            solver: 'forceAtlas2Based',
+            forceAtlas2Based: {{
+                gravitationalConstant: -60,
+                centralGravity: 0.01,
+                springLength: 200,
+                springConstant: 0.06,
+                damping: 0.5,
+                avoidOverlap: 0.5
+            }},
+            stabilization: {{
+                iterations: 1000,
+                updateInterval: 25
+            }}
+        }},
+        interaction: {{
+            hover: true,
+            tooltipDelay: 100,
+            navigationButtons: false,
+            keyboard: true
+        }}
+    }}
+);
+
+// Timeline view
+var timelineData = new vis.DataSet({json.dumps(timeline_items)});
+var timeline = new vis.Timeline(
+    document.getElementById('timeline'),
+    timelineData,
+    {{
+        stack: true,
+        orientation: 'top',
+        showCurrentTime: true,
+        zoomMin: 1000 * 60 * 60 * 24,
+        zoomMax: 1000 * 60 * 60 * 24 * 365
+    }}
+);
+
+// Heat maps
+Chart.defaults.color = '#656d76';
+Chart.defaults.borderColor = '#d1d9e0';
+
+var labelChart = new Chart(document.getElementById('labelChart'), {{
+    type: 'bar',
+    data: {{
+        labels: {json.dumps(list(label_counts.keys()))},
+        datasets: [{{
+            label: 'Issues',
+            data: {json.dumps(list(label_counts.values()))},
+            backgroundColor: 'rgba(9, 105, 218, 0.7)',
+            borderColor: '#0969da',
+            borderWidth: 2
+        }}]
+    }},
+    options: {{
+        responsive: true,
+        scales: {{
+            y: {{
+                beginAtZero: true,
+                ticks: {{ color: '#656d76' }},
+                grid: {{ color: '#e4e8ec' }}
+            }},
+            x: {{
+                ticks: {{ color: '#656d76' }},
+                grid: {{ color: '#e4e8ec' }}
+            }}
+        }},
+        plugins: {{
+            legend: {{ labels: {{ color: '#24292f' }} }}
+        }}
+    }}
+}});
+
+var priorityChart = new Chart(document.getElementById('priorityChart'), {{
+    type: 'doughnut',
+    data: {{
+        labels: {json.dumps(list(priority_counts.keys()))},
+        datasets: [{{
+            data: {json.dumps(list(priority_counts.values()))},
+            backgroundColor: [
+                'rgba(234, 78, 44, 0.8)',
+                'rgba(247, 181, 0, 0.8)',
+                'rgba(15, 170, 104, 0.8)',
+                'rgba(32, 170, 234, 0.8)',
+                'rgba(101, 72, 195, 0.8)'
+            ],
+            borderColor: [
+                '#ea4e2c',
+                '#f7b500',
+                '#0faa68',
+                '#20aaea',
+                '#6548c3'
+            ],
+            borderWidth: 2
+        }}]
+    }},
+    options: {{
+        responsive: true,
+        plugins: {{
+            legend: {{
+                labels: {{
+                    color: '#24292f',
+                    font: {{ family: 'Inter' }}
+                }}
+            }}
+        }}
+    }}
+}});
+
+function showView(view) {{
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(view + '-view').classList.add('active');
+    event.target.classList.add('active');
+
+    document.getElementById('filters').classList.toggle('active', view === 'graph');
+    document.getElementById('legend').style.display = view === 'graph' ? 'block' : 'none';
+
+    if (view === 'timeline') timeline.redraw();
+}}
+
+document.querySelectorAll('.filter-btn').forEach(btn => {{
+    btn.addEventListener('click', function() {{
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+
+        var label = this.getAttribute('data-label');
+        if (label === 'all') {{
+            nodesDataset.clear();
+            nodesDataset.add(allNodes);
+            edgesDataset.clear();
+            edgesDataset.add(allEdges);
+        }} else {{
+            var filtered = allNodes.filter(n => n.labels && n.labels.includes(label));
+            var filteredIds = filtered.map(n => n.id);
+            nodesDataset.clear();
+            nodesDataset.add(filtered);
+
+            var relevantEdges = allEdges.filter(e => filteredIds.includes(e.from) && filteredIds.includes(e.to));
+            edgesDataset.clear();
+            edgesDataset.add(relevantEdges);
+        }}
+    }});
+}});
+</script>
+</body>
+</html>"""
+
+    return html
+
+def main():
+    print("📊 Generating Beadspace visualization (Asana theme)...")
+
+    try:
+        issues = get_beads_data()
+        print(f"   Found {len(issues)} issues")
+
+        html = generate_html_viz(issues)
+
+        output_path = Path.cwd() / 'beadspace.html'
+        output_path.write_text(html)
+
+        print(f"✓ Visualization generated: {output_path}")
+        print(f"  Open with: open {output_path}")
+
+    except Exception as e:
+        print(f"✗ Error: {e}", file=sys.stderr)
+        import traceback
+        traceback.print_exc()
+        sys.exit(1)
+
+if __name__ == '__main__':
+    main()

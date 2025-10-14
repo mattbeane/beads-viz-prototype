@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Beadspace</title>
+    <script src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
+    <script src="https://unpkg.com/vis-timeline/standalone/umd/vis-timeline-graph2d.min.js"></script>
+    <link href="https://unpkg.com/vis-timeline/styles/vis-timeline-graph2d.min.css" rel="stylesheet" />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            background: #f6f8fa;
+            overflow: hidden;
+            color: #24292f;
+        }
+
+        #nav {
+            position: fixed;
+            top: 16px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ffffff;
+            padding: 8px 12px;
+            border-radius: 12px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+            z-index: 1000;
+        }
+
+        .nav-btn {
+            background: #ffffff;
+            color: #656d76;
+            border: none;
+            padding: 8px 16px;
+            margin: 0 2px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 500;
+            font-family: 'Inter', sans-serif;
+            font-size: 13px;
+            transition: all 0.15s ease;
+        }
+
+        .nav-btn:hover {
+            background: #f6f8fa;
+            color: #24292f;
+        }
+
+        .nav-btn.active {
+            background: #0969da;
+            color: #ffffff;
+        }
+
+        .view { width: 100vw; height: 100vh; display: none; }
+        .view.active { display: block; }
+
+        #legend {
+            position: fixed;
+            top: 80px;
+            left: 20px;
+            background: #ffffff;
+            padding: 16px;
+            border-radius: 10px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+            max-width: 200px;
+        }
+
+        #legend h3 {
+            margin: 0 0 12px;
+            font-size: 13px;
+            color: #24292f;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #d1d9e0;
+            padding-bottom: 8px;
+        }
+
+        .legend-item {
+            margin: 8px 0;
+            display: flex;
+            align-items: center;
+            font-size: 12px;
+            color: #656d76;
+        }
+
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 8px;
+            border: 2px solid;
+        }
+
+        .legend-edge {
+            width: 24px;
+            height: 3px;
+            margin-right: 8px;
+            border-radius: 2px;
+        }
+
+        #stats {
+            position: fixed;
+            top: 80px;
+            right: 20px;
+            background: #ffffff;
+            padding: 16px;
+            border-radius: 10px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+        }
+
+        #stats h3 {
+            margin: 0 0 12px;
+            font-size: 13px;
+            color: #24292f;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            border-bottom: 1px solid #d1d9e0;
+            padding-bottom: 8px;
+        }
+
+        .stat {
+            margin: 6px 0;
+            font-weight: 500;
+            font-size: 12px;
+            color: #656d76;
+        }
+
+        #filters {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: #ffffff;
+            padding: 8px 16px;
+            border-radius: 12px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+            display: none;
+        }
+
+        #filters.active { display: block; }
+
+        .filter-btn {
+            background: #f6f8fa;
+            color: #656d76;
+            border: 1px solid #d1d9e0;
+            padding: 6px 12px;
+            margin: 3px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 11px;
+            font-family: 'Inter', sans-serif;
+            font-weight: 500;
+            transition: all 0.15s ease;
+        }
+
+        .filter-btn:hover {
+            background: #ffffff;
+            border-color: #8c959f;
+        }
+
+        .filter-btn.active {
+            background: #0969da;
+            border-color: #0969da;
+            color: #ffffff;
+        }
+
+        .chart-container {
+            width: 90%;
+            max-width: 800px;
+            margin: 100px auto 40px;
+            background: #ffffff;
+            padding: 24px;
+            border-radius: 12px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+        }
+
+        .chart-container h3 {
+            color: #24292f;
+            font-weight: 600;
+            font-size: 16px;
+        }
+
+        .completed {
+            background-color: #0faa68 !important;
+            border-color: #0d9158 !important;
+        }
+
+        .in-progress {
+            background-color: #f7b500 !important;
+            border-color: #d99e00 !important;
+        }
+
+        .open {
+            background-color: #8c9bab !important;
+            border-color: #6b7684 !important;
+        }
+
+        #epic-progress {
+            width: 90%;
+            max-width: 800px;
+            margin: 100px auto;
+            background: #ffffff;
+            padding: 24px;
+            border-radius: 12px;
+            border: 1px solid #d1d9e0;
+            box-shadow: 0 2px 8px rgba(27, 31, 36, 0.12);
+        }
+
+        #epic-progress h2 {
+            color: #24292f;
+            font-weight: 600;
+            font-size: 20px;
+        }
+
+        .epic-item { margin: 20px 0; }
+
+        .epic-title {
+            font-weight: 600;
+            margin-bottom: 8px;
+            font-size: 13px;
+            color: #24292f;
+        }
+
+        .progress-bar {
+            background: #e4e8ec;
+            height: 24px;
+            border-radius: 12px;
+            overflow: hidden;
+        }
+
+        .progress-fill {
+            background: linear-gradient(90deg, #0969da 0%, #0550ae 100%);
+            height: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+            font-weight: 600;
+            font-size: 11px;
+            transition: width 0.3s ease;
+        }
+
+        /* Timeline customization */
+        .vis-timeline {
+            background: transparent !important;
+            border: none !important;
+        }
+
+        .vis-item {
+            background: #8c9bab !important;
+            border-color: #6b7684 !important;
+            color: #ffffff !important;
+            font-family: 'Inter', sans-serif !important;
+            font-size: 11px !important;
+        }
+
+        .vis-item.completed {
+            background: #0faa68 !important;
+            border-color: #0d9158 !important;
+        }
+
+        .vis-item.in-progress {
+            background: #f7b500 !important;
+            border-color: #d99e00 !important;
+        }
+
+        .vis-time-axis {
+            color: #656d76 !important;
+            font-family: 'Inter', sans-serif !important;
+        }
+
+        /* Network canvas background */
+        .vis-network {
+            background: transparent !important;
+        }
+    </style>
+</head>
+<body>
+
+<div id="nav">
+    <button class="nav-btn active" onclick="showView('graph')">Graph</button>
+    <button class="nav-btn" onclick="showView('timeline')">Timeline</button>
+    <button class="nav-btn" onclick="showView('heatmap')">Analytics</button>
+    <button class="nav-btn" onclick="showView('progress')">Progress</button>
+</div>
+
+<div id="legend">
+    <h3>Legend</h3>
+    <div class="legend-item">
+        <div class="legend-color" style="background:#0faa68;border-color:#0d9158"></div>
+        Completed
+    </div>
+    <div class="legend-item">
+        <div class="legend-color" style="background:#f7b500;border-color:#d99e00"></div>
+        In Progress
+    </div>
+    <div class="legend-item">
+        <div class="legend-color" style="background:#8c9bab;border-color:#6b7684"></div>
+        Open
+    </div>
+    <hr style="margin:10px 0;border:none;border-top:1px solid #d1d9e0">
+    <div class="legend-item">
+        <div class="legend-edge" style="background:#ea4e2c"></div>
+        Blocks
+    </div>
+    <div class="legend-item">
+        <div class="legend-edge" style="background:#6548c3"></div>
+        Parent-Child
+    </div>
+    <div class="legend-item">
+        <div class="legend-edge" style="background:#20aaea"></div>
+        Related
+    </div>
+    <div class="legend-item">
+        <div class="legend-edge" style="background:#0faa68"></div>
+        Discovered
+    </div>
+</div>
+
+<div id="stats">
+    <h3>Stats</h3>
+    <div class="stat">Total: 8</div>
+    <div class="stat">✓ Done: 3</div>
+    <div class="stat">⟳ Active: 0</div>
+    <div class="stat">○ Open: 5</div>
+    <div class="stat">→ Links: 3</div>
+</div>
+
+<div id="filters">
+    <button class="filter-btn active" data-label="all">All</button>
+    
+</div>
+
+<div id="graph-view" class="view active">
+    <div id="network" style="width:100%;height:100%"></div>
+</div>
+
+<div id="timeline-view" class="view">
+    <div id="timeline" style="width:100%;height:100%"></div>
+</div>
+
+<div id="heatmap-view" class="view">
+    <div class="chart-container">
+        <h3 style="text-align:center;margin-bottom:20px">Activity by Label</h3>
+        <canvas id="labelChart"></canvas>
+    </div>
+    <div class="chart-container">
+        <h3 style="text-align:center;margin-bottom:20px">Activity by Priority</h3>
+        <canvas id="priorityChart"></canvas>
+    </div>
+</div>
+
+<div id="progress-view" class="view">
+    <div id="epic-progress">
+        <h2 style="text-align:center;margin-bottom:30px">Epic Progress</h2>
+        <p style="text-align:center;color:#656d76">No epics yet. Create one with: bd create "Epic name" -t epic</p>
+    </div>
+</div>
+
+<script>
+var allNodes = [{"id": "knowledge-work-1", "label": "P2", "title": "Review Chanyoung & Jean feedback on task decomp analysis\n\nStatus: open\nPriority: P2\nType: task\n\nknowledge-work-1", "color": {"background": "#8c9bab", "border": "#6b7684", "highlight": {"background": "#ff9500", "border": "#e68600"}}, "size": 24, "font": {"color": "#ffffff", "size": 11, "bold": true, "face": "Inter, system-ui, sans-serif"}, "shadow": {"enabled": true, "color": "rgba(140, 155, 171, 0.3)", "size": 6, "x": 0, "y": 2}, "borderWidth": 2, "labels": []}, {"id": "knowledge-work-2", "label": "P3", "title": "ChatGPT analyze mid-class and end-of-class entries\n\nStatus: open\nPriority: P3\nType: task\n\nknowledge-work-2", "color": {"background": "#8c9bab", "border": "#6b7684", "highlight": {"background": "#ff9500", "border": "#e68600"}}, "size": 20, "font": {"color": "#ffffff", "size": 11, "bold": true, "face": "Inter, system-ui, sans-serif"}, "shadow": {"enabled": true, "color": "rgba(140, 155, 171, 0.3)", "size": 6, "x": 0, "y": 2}, "borderWidth": 2, "labels": []}, {"id": "knowledge-work-3", "label": "P1", "title": "Review privacy-preserving-product-options.md - pick 2-3 approaches\n\nStatus: open\nPriority: P1\nType: task\n\nknowledge-work-3", "color": {"background": "#8c9bab", "border": "#6b7684", "highlight": {"background": "#ff9500", "border": "#e68600"}}, "size": 30, "font": {"color": "#ffffff", "size": 11, "bold": true, "face": "Inter, system-ui, sans-serif"}, "shadow": {"enabled": true, "color": "rgba(140, 155, 171, 0.3)", "size": 6, "x": 0, "y": 2}, "borderWidth": 2, "labels": []}, {"id": "knowledge-work-4", "label": "P2", "title": "Request sample skillanalyzer output from EunYoung\n\nStatus: open\nPriority: P2\nType: task\n\nknowledge-work-4", "color": {"background": "#8c9bab", "border": "#6b7684", "highlight": {"background": "#ff9500", "border": "#e68600"}}, "size": 24, "font": {"color": "#ffffff", "size": 11, "bold": true, "face": "Inter, system-ui, sans-serif"}, "shadow": {"enabled": true, "color": "rgba(140, 155, 171, 0.3)", "size": 6, "x": 0, "y": 2}, "borderWidth": 2, "labels": []}, {"id": "knowledge-work-5", "label": "P1", "title": "Sketch 3 mockups for developer dashboard (paper/Figma)\n\nStatus: closed\nPriority: P1\nType: task\n\nknowledge-work-5", "color": {"background": "#0faa68", "border": "#0d9158", "highlight": {"background": "#ff9500", "border": "#e68600"}}, "size": 30, "font": {"color": "#ffffff", "size": 11, "bold": true, "face": "Inter, system-ui, sans-serif"}, "shadow": {"enabled": true, "color": "rgba(15, 170, 104, 0.3)", "size": 10, "x": 0, "y": 2}, "borderWidth": 2, "labels": []}, {"id": "knowledge-work-6", "label": "P1", "title": "Write draft data ownership policy (1-pager)\n\nStatus: closed\nPriority: P1\nType: task\n\nknowledge-work-6", "color": {"background": "#0faa68", "border": "#0d9158", "highlight": {"background": "#ff9500", "border": "#e68600"}}, "size": 30, "font": {"color": "#ffffff", "size": 11, "bold": true, "face": "Inter, system-ui, sans-serif"}, "shadow": {"enabled": true, "color": "rgba(15, 170, 104, 0.3)", "size": 10, "x": 0, "y": 2}, "borderWidth": 2, "labels": []}, {"id": "knowledge-work-7", "label": "P2", "title": "Test Beads workflow: Create subtask with dependency\n\nStatus: closed\nPriority: P2\nType: task\n\nknowledge-work-7", "color": {"background": "#0faa68", "border": "#0d9158", "highlight": {"background": "#ff9500", "border": "#e68600"}}, "size": 24, "font": {"color": "#ffffff", "size": 11, "bold": true, "face": "Inter, system-ui, sans-serif"}, "shadow": {"enabled": true, "color": "rgba(15, 170, 104, 0.3)", "size": 10, "x": 0, "y": 2}, "borderWidth": 2, "labels": []}, {"id": "knowledge-work-8", "label": "P1", "title": "Add timeline view to Beadspace visualizer\n\nStatus: open\nPriority: P1\nType: task\n\nknowledge-work-8", "color": {"background": "#8c9bab", "border": "#6b7684", "highlight": {"background": "#ff9500", "border": "#e68600"}}, "size": 30, "font": {"color": "#ffffff", "size": 11, "bold": true, "face": "Inter, system-ui, sans-serif"}, "shadow": {"enabled": true, "color": "rgba(140, 155, 171, 0.3)", "size": 6, "x": 0, "y": 2}, "borderWidth": 2, "labels": []}];
+var allEdges = [{"from": "knowledge-work-3", "to": "knowledge-work-7", "arrows": {"to": {"enabled": true, "scaleFactor": 0.4}}, "color": {"color": "#ea4e2c", "highlight": "#ff9500", "opacity": 0.6}, "width": 2, "smooth": {"type": "cubicBezier", "roundness": 0.3}, "shadow": {"enabled": true, "color": "#ea4e2c", "size": 4, "x": 0, "y": 1}, "label": "blocks", "font": {"size": 9, "color": "#6b7684", "face": "Inter, system-ui, sans-serif", "strokeWidth": 2, "strokeColor": "#ffffff"}}, {"from": "knowledge-work-7", "to": "knowledge-work-3", "arrows": {"to": {"enabled": true, "scaleFactor": 0.4}}, "color": {"color": "#0faa68", "highlight": "#ff9500", "opacity": 0.6}, "width": 2, "smooth": {"type": "cubicBezier", "roundness": 0.3}, "shadow": {"enabled": true, "color": "#0faa68", "size": 4, "x": 0, "y": 1}, "label": "discovered from", "font": {"size": 9, "color": "#6b7684", "face": "Inter, system-ui, sans-serif", "strokeWidth": 2, "strokeColor": "#ffffff"}}, {"from": "knowledge-work-8", "to": "knowledge-work-3", "arrows": {"to": {"enabled": true, "scaleFactor": 0.4}}, "color": {"color": "#0faa68", "highlight": "#ff9500", "opacity": 0.6}, "width": 2, "smooth": {"type": "cubicBezier", "roundness": 0.3}, "shadow": {"enabled": true, "color": "#0faa68", "size": 4, "x": 0, "y": 1}, "label": "discovered from", "font": {"size": 9, "color": "#6b7684", "face": "Inter, system-ui, sans-serif", "strokeWidth": 2, "strokeColor": "#ffffff"}}];
+
+// Graph view
+var nodesDataset = new vis.DataSet(allNodes);
+var edgesDataset = new vis.DataSet(allEdges);
+var network = new vis.Network(
+    document.getElementById('network'),
+    { nodes: nodesDataset, edges: edgesDataset },
+    {
+        nodes: {
+            shape: 'dot',
+            borderWidth: 2
+        },
+        edges: {
+            smooth: {
+                type: 'cubicBezier',
+                roundness: 0.3
+            }
+        },
+        physics: {
+            solver: 'forceAtlas2Based',
+            forceAtlas2Based: {
+                gravitationalConstant: -60,
+                centralGravity: 0.01,
+                springLength: 200,
+                springConstant: 0.06,
+                damping: 0.5,
+                avoidOverlap: 0.5
+            },
+            stabilization: {
+                iterations: 1000,
+                updateInterval: 25
+            }
+        },
+        interaction: {
+            hover: true,
+            tooltipDelay: 100,
+            navigationButtons: false,
+            keyboard: true
+        }
+    }
+);
+
+// Timeline view
+var timelineData = new vis.DataSet([{"id": "knowledge-work-1", "content": "P2 - Review Chanyoung & Jean feedback on task", "start": "2025-10-14T13:10:36.933734-07:00", "className": "open", "type": "point"}, {"id": "knowledge-work-2", "content": "P3 - ChatGPT analyze mid-class and end-of-cla", "start": "2025-10-14T13:10:40.172574-07:00", "className": "open", "type": "point"}, {"id": "knowledge-work-3", "content": "P1 - Review privacy-preserving-product-option", "start": "2025-10-14T13:10:42.649767-07:00", "className": "open", "type": "point"}, {"id": "knowledge-work-4", "content": "P2 - Request sample skillanalyzer output from", "start": "2025-10-14T13:10:46.449568-07:00", "className": "open", "type": "point"}, {"id": "knowledge-work-5", "content": "P1 - Sketch 3 mockups for developer dashboard", "start": "2025-10-14T13:10:49.082181-07:00", "className": "completed", "type": "range", "end": "2025-10-14T13:57:21.46199-07:00"}, {"id": "knowledge-work-6", "content": "P1 - Write draft data ownership policy (1-pag", "start": "2025-10-14T13:10:51.624611-07:00", "className": "completed", "type": "range", "end": "2025-10-14T13:57:21.451815-07:00"}, {"id": "knowledge-work-7", "content": "P2 - Test Beads workflow: Create subtask with", "start": "2025-10-14T13:12:56.121217-07:00", "className": "completed", "type": "range", "end": "2025-10-14T13:15:59.080053-07:00"}, {"id": "knowledge-work-8", "content": "P1 - Add timeline view to Beadspace visualize", "start": "2025-10-14T15:53:07.06652-07:00", "className": "open", "type": "point"}]);
+var timeline = new vis.Timeline(
+    document.getElementById('timeline'),
+    timelineData,
+    {
+        stack: true,
+        orientation: 'top',
+        showCurrentTime: true,
+        zoomMin: 1000 * 60 * 60 * 24,
+        zoomMax: 1000 * 60 * 60 * 24 * 365
+    }
+);
+
+// Heat maps
+Chart.defaults.color = '#656d76';
+Chart.defaults.borderColor = '#d1d9e0';
+
+var labelChart = new Chart(document.getElementById('labelChart'), {
+    type: 'bar',
+    data: {
+        labels: [],
+        datasets: [{
+            label: 'Issues',
+            data: [],
+            backgroundColor: 'rgba(9, 105, 218, 0.7)',
+            borderColor: '#0969da',
+            borderWidth: 2
+        }]
+    },
+    options: {
+        responsive: true,
+        scales: {
+            y: {
+                beginAtZero: true,
+                ticks: { color: '#656d76' },
+                grid: { color: '#e4e8ec' }
+            },
+            x: {
+                ticks: { color: '#656d76' },
+                grid: { color: '#e4e8ec' }
+            }
+        },
+        plugins: {
+            legend: { labels: { color: '#24292f' } }
+        }
+    }
+});
+
+var priorityChart = new Chart(document.getElementById('priorityChart'), {
+    type: 'doughnut',
+    data: {
+        labels: ["P2", "P3", "P1"],
+        datasets: [{
+            data: [3, 1, 4],
+            backgroundColor: [
+                'rgba(234, 78, 44, 0.8)',
+                'rgba(247, 181, 0, 0.8)',
+                'rgba(15, 170, 104, 0.8)',
+                'rgba(32, 170, 234, 0.8)',
+                'rgba(101, 72, 195, 0.8)'
+            ],
+            borderColor: [
+                '#ea4e2c',
+                '#f7b500',
+                '#0faa68',
+                '#20aaea',
+                '#6548c3'
+            ],
+            borderWidth: 2
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: {
+            legend: {
+                labels: {
+                    color: '#24292f',
+                    font: { family: 'Inter' }
+                }
+            }
+        }
+    }
+});
+
+function showView(view) {
+    document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(view + '-view').classList.add('active');
+    event.target.classList.add('active');
+
+    document.getElementById('filters').classList.toggle('active', view === 'graph');
+    document.getElementById('legend').style.display = view === 'graph' ? 'block' : 'none';
+
+    if (view === 'timeline') timeline.redraw();
+}
+
+document.querySelectorAll('.filter-btn').forEach(btn => {
+    btn.addEventListener('click', function() {
+        document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+        this.classList.add('active');
+
+        var label = this.getAttribute('data-label');
+        if (label === 'all') {
+            nodesDataset.clear();
+            nodesDataset.add(allNodes);
+            edgesDataset.clear();
+            edgesDataset.add(allEdges);
+        } else {
+            var filtered = allNodes.filter(n => n.labels && n.labels.includes(label));
+            var filteredIds = filtered.map(n => n.id);
+            nodesDataset.clear();
+            nodesDataset.add(filtered);
+
+            var relevantEdges = allEdges.filter(e => filteredIds.includes(e.from) && filteredIds.includes(e.to));
+            edgesDataset.clear();
+            edgesDataset.add(relevantEdges);
+        }
+    });
+});
+</script>
+</body>
+</html>
